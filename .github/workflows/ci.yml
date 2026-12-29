@@ -22,6 +22,8 @@ jobs:
           python-version: "3.12"
       - name: Check Python syntax
         run: python -m compileall -q backend tests
+      - name: Run unit tests
+        run: python -m unittest tests/test_file_utils.py tests/test_query_processor.py -v
 
   frontend:
     runs-on: ubuntu-latest
