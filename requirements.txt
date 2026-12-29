@@ -10,7 +10,7 @@ docx2txt==0.8
 
 sentence-transformers==3.0.1
 faiss-cpu==1.8.0
-numpy==1.26.4
+numpy==2.5.5
 torch==2.3.1
 
 ollama==0.2.1
