@@ -1,0 +1,25 @@
+services:
+  backend:
+    build:
+      context: .
+    restart: unless-stopped
+    environment:
+      APP_NAME: ${APP_NAME:-LocalRAG}
+      HOST: 0.0.0.0
+      PORT: "8000"
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-mistral}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-all-MiniLM-L6-v2}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - local_rag_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  local_rag_data:
