@@ -20,6 +20,38 @@ import {
 } from './services/chatHistory';
 import { askQuestion, getDocuments, getHealth } from './services/api';
 
+function WelcomeScreen({ documentCount }) {
+    return (
+        <div className="flex flex-col items-center justify-center h-full gap-4 px-8">
+            <div className="w-16 h-16 rounded-2xl bg-primary-600/20
+                            flex items-center justify-center">
+                <Bot size={32} className="text-primary-400" />
+            </div>
+            <div className="text-center">
+                <h2 className="text-xl font-semibold text-slate-200 mb-2">
+                    Local RAG System
+                </h2>
+                <p className="text-sm text-slate-500 max-w-sm leading-relaxed">
+                    Upload PDF or DOCX documents on the left, then ask questions
+                    in natural language. All processing runs locally.
+                </p>
+            </div>
+            {documentCount === 0 ? (
+                <div className="px-4 py-2 bg-slate-800 border border-slate-700
+                                rounded-lg text-xs text-slate-500 text-center">
+                    👈 Start by uploading a document
+                </div>
+            ) : (
+                <div className="px-4 py-2 bg-primary-500/10 border border-primary-500/30
+                                rounded-lg text-xs text-primary-400 text-center">
+                    {documentCount} document{documentCount > 1 ? 's' : ''} ready —
+                    ask a question below!
+                </div>
+            )}
+        </div>
+    );
+}
+
 export default function App() {
     // ── Core State ─────────────────────────────────────────────
     const [documents, setDocuments] = useState([]);
@@ -29,8 +61,8 @@ export default function App() {
     const messagesEndRef = useRef(null);
 
     // ── Chat History State ──────────────────────────────────────
-    const [sessions, setSessions] = useState([]);
-    const [currentSession, setCurrentSession] = useState(null);
+    const [sessions, setSessions] = useState(() => loadChatSessions());
+    const [currentSession, setCurrentSession] = useState(() => createSession());
     const [showHistory, setShowHistory] = useState(false);
 
     // ── Initialize ──────────────────────────────────────────────
@@ -43,24 +75,25 @@ export default function App() {
         }
     }, []);
 
-    const loadHealth = useCallback(async () => {
-        try {
-            const h = await getHealth();
-            setHealth(h);
-        } catch (err) {
-            console.error('Health check failed:', err);
-        }
-    }, []);
-
     useEffect(() => {
-        loadDocuments();
-        loadHealth();
-        // Load chat history from localStorage
-        const saved = loadChatSessions();
-        setSessions(saved);
-        // Start with a fresh session
-        const session = createSession();
-        setCurrentSession(session);
+        let active = true;
+        (async () => {
+            try {
+                const docs = await getDocuments();
+                if (active) setDocuments(docs);
+            } catch (err) {
+                console.error('Failed to load documents:', err);
+            }
+            try {
+                const h = await getHealth();
+                if (active) setHealth(h);
+            } catch (err) {
+                console.error('Health check failed:', err);
+            }
+        })();
+        return () => {
+            active = false;
+        };
     }, []);
 
     // ── Auto-scroll ─────────────────────────────────────────────
@@ -68,18 +101,14 @@ export default function App() {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages]);
 
-    // ── Save session whenever messages change ───────────────────
-    useEffect(() => {
-        if (!currentSession || messages.length === 0) return;
-
-        const firstUserMsg = messages.find(m => m.role === 'user');
+    // ── Persist session messages ────────────────────────────────
+    const persistMessages = useCallback((session, nextMessages) => {
+        if (!session || nextMessages.length === 0) return;
+        const firstUserMsg = nextMessages.find(m => m.role === 'user');
         const title = generateTitle(firstUserMsg);
-
-        saveSession(currentSession.id, messages, title);
-
-        // Refresh session list
+        saveSession(session.id, nextMessages, title);
         setSessions(loadChatSessions());
-    }, [messages, currentSession]);
+    }, []);
 
     // ── New Chat ────────────────────────────────────────────────
     const handleNewChat = () => {
@@ -122,6 +151,7 @@ export default function App() {
         const userMessage = { role: 'user', content: query };
         const updatedMessages = [...messages, userMessage];
         setMessages(updatedMessages);
+        persistMessages(currentSession, updatedMessages);
         setIsLoading(true);
 
         try {
@@ -135,52 +165,25 @@ export default function App() {
                 chunks_retrieved: response.chunks_retrieved,
                 success: response.success,
             };
-            setMessages(prev => [...prev, aiMessage]);
+            const finalMessages = [...updatedMessages, aiMessage];
+            setMessages(finalMessages);
+            persistMessages(currentSession, finalMessages);
 
         } catch (err) {
             const errorMsg = err.response?.data?.detail
                 || err.message
                 || 'Request failed';
-            setMessages(prev => [...prev, {
+            const finalMessages = [...updatedMessages, {
                 role: 'assistant',
                 content: `Error: ${errorMsg}`,
                 success: false,
-            }]);
+            }];
+            setMessages(finalMessages);
+            persistMessages(currentSession, finalMessages);
         } finally {
             setIsLoading(false);
         }
     };
-
-    // ── Welcome Screen ──────────────────────────────────────────
-    const WelcomeScreen = () => (
-        <div className="flex flex-col items-center justify-center h-full gap-4 px-8">
-            <div className="w-16 h-16 rounded-2xl bg-primary-600/20
-                            flex items-center justify-center">
-                <Bot size={32} className="text-primary-400" />
-            </div>
-            <div className="text-center">
-                <h2 className="text-xl font-semibold text-slate-200 mb-2">
-                    Local RAG System
-                </h2>
-                <p className="text-sm text-slate-500 max-w-sm leading-relaxed">
-                    Upload PDF or DOCX documents on the left, then ask questions
-                    in natural language. All processing runs locally.
-                </p>
-            </div>
-            {documents.length === 0 ? (
-                <div className="px-4 py-2 bg-slate-800 border border-slate-700
-                                rounded-lg text-xs text-slate-500 text-center">
-                    👈 Start by uploading a document
-                </div>
-            ) : (
-                <div className="px-4 py-2 bg-primary-500/10 border border-primary-500/30
-                                rounded-lg text-xs text-primary-400 text-center">
-                    {documents.length} document{documents.length > 1 ? 's' : ''} ready —
-                    ask a question below!
-                </div>
-            )}
-        </div>
-    );
 
     // ── Render ──────────────────────────────────────────────────
     return (
@@ -244,7 +247,7 @@ export default function App() {
                     {/* Messages area */}
                     <div className="flex-1 overflow-y-auto px-6 py-4">
                         {messages.length === 0
-                            ? <WelcomeScreen />
+                            ? <WelcomeScreen documentCount={documents.length} />
                             : (
                                 <div className="flex flex-col gap-6 max-w-3xl mx-auto">
                                     {messages.map((msg, idx) => (
