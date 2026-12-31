@@ -12,17 +12,21 @@ const MAX_MESSAGES = 50;        // Max messages per session
  * Generate a unique session ID
  */
 const generateSessionId = () => {
-    return `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return `session_${crypto.randomUUID()}`;
+    }
+    return `session_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
 };
 
 /**
- * Load all chat sessions from localStorage
+ * Load all chat sessions from localStorage safely
  */
 export const loadChatSessions = () => {
     try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return [];
-        return JSON.parse(raw);
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
     } catch (err) {
         console.error('Failed to load chat history:', err);
         return [];
@@ -61,6 +65,7 @@ export const createSession = () => ({
  * @param {string} title - Auto-generated from first question
  */
 export const saveSession = (sessionId, messages, title) => {
+    if (!sessionId || !Array.isArray(messages)) return;
     const sessions = loadChatSessions();
     const existingIdx = sessions.findIndex(s => s.id === sessionId);
 
