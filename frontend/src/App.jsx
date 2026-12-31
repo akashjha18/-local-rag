@@ -64,6 +64,11 @@ export default function App() {
     const [sessions, setSessions] = useState(() => loadChatSessions());
     const [currentSession, setCurrentSession] = useState(() => createSession());
     const [showHistory, setShowHistory] = useState(false);
+    const activeSessionIdRef = useRef(null);
+
+    useEffect(() => {
+        activeSessionIdRef.current = currentSession?.id || null;
+    }, [currentSession]);
 
     // ── Initialize ──────────────────────────────────────────────
     const loadDocuments = useCallback(async () => {
@@ -148,10 +153,12 @@ export default function App() {
     const handleSend = async (query) => {
         if (!query.trim() || isLoading) return;
 
+        const requestSession = currentSession;
+        const requestSessionId = requestSession?.id || null;
         const userMessage = { role: 'user', content: query };
         const updatedMessages = [...messages, userMessage];
         setMessages(updatedMessages);
-        persistMessages(currentSession, updatedMessages);
+        persistMessages(requestSession, updatedMessages);
         setIsLoading(true);
 
         try {
@@ -166,8 +173,10 @@ export default function App() {
                 success: response.success,
             };
             const finalMessages = [...updatedMessages, aiMessage];
-            setMessages(finalMessages);
-            persistMessages(currentSession, finalMessages);
+            persistMessages(requestSession, finalMessages);
+            if (activeSessionIdRef.current === requestSessionId) {
+                setMessages(finalMessages);
+            }
 
         } catch (err) {
             const errorMsg = err.response?.data?.detail
@@ -178,8 +187,10 @@ export default function App() {
                 content: `Error: ${errorMsg}`,
                 success: false,
             }];
-            setMessages(finalMessages);
-            persistMessages(currentSession, finalMessages);
+            persistMessages(requestSession, finalMessages);
+            if (activeSessionIdRef.current === requestSessionId) {
+                setMessages(finalMessages);
+            }
         } finally {
             setIsLoading(false);
         }
